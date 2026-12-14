@@ -4,7 +4,8 @@ using UnityEngine.InputSystem;
 public class PlayerController : MonoBehaviour
 {
  //General Variables
-    [SerializeField] private float _movementSpeed = 5;
+    [SerializeField] private float _walkSpeed = 2.5f;
+    [SerializeField] private float _runSpeed = 5.5f;
 
    
     //Specific Variables
@@ -13,10 +14,12 @@ public class PlayerController : MonoBehaviour
 
     //Components
     private CharacterController _characterController;
+    private Animator _animator;
 
 
     //Inputs
     private InputAction _moveAction;
+    private InputAction _sprintAction;
     private Vector2 _moveInput;
 
 
@@ -27,9 +30,11 @@ public class PlayerController : MonoBehaviour
     void Awake()
     {
         _characterController = GetComponent <CharacterController>();
+        _animator = GetComponentInChildren <Animator>();
 
 
         _moveAction = InputSystem.actions["Move"];
+        _sprintAction = InputSystem.actions["Sprint"];
 
 
         _cameraTransform = Camera.main.transform;
@@ -55,21 +60,38 @@ public class PlayerController : MonoBehaviour
 
     void TopDownMovement()
     {
-        //Creamos un Vector 3 (moveDirection) y le determinamos que la dirección se verá afectada por la X del moveInput y la Z de este (como se encuentra en la tercera posición (0,0,0), utilizamos la y del input, pero funcionará como eje z), como no queremos poder subir o bajar, no afectará a la y
-        Vector3 moveDirection = new Vector3 (_moveInput.x, 0 , _moveInput.y).normalized;
+        Vector2 clampedInput = Vector2.ClampMagnitude(_moveInput, 1f);
+        float inputMagnitude = clampedInput.magnitude;
 
-        if(moveDirection != Vector3.zero)
+        // 1. SI MOVEMOS EL JOYSTICK (más allá de la zona muerta de 0.05)
+        if (inputMagnitude > 0.05f)
         {
-            //creamos un float.función matemática para convertir la dirección en radiales (Atan2) y después a angulos (Rad2Deg) para poder controlar la rotación
+            Vector3 moveDirection = new Vector3(clampedInput.x, 0, clampedInput.y);
+
+            // Rotación suave hacia donde apunta el stick
             float targetAngle = Mathf.Atan2(moveDirection.x, moveDirection.z) * Mathf.Rad2Deg + _cameraTransform.eulerAngles.y;
-
-            //Creamos un float. función matemática para suavizar el giro
             float smoothAngle = Mathf.SmoothDampAngle(transform.eulerAngles.y, targetAngle, ref _turnSmoothVelocity, _smoothTime);
-
             transform.rotation = Quaternion.Euler(0, smoothAngle, 0);
 
-            //Función nativa para movernos, utiliza el Vector 3 de dirección, junto con la velocidad de movimineto y se multipkica para que se ejecute a la misma velocidad independientemente de los FPS (Time.deltaTime)
-            _characterController.Move(moveDirection * _movementSpeed * Time.deltaTime);
+            // Decidimos si ANDA o CORRE según cuánto inclines el stick
+            if (inputMagnitude > 0.6f)
+            {
+                // Joystick a tope -> CORRE
+                _characterController.Move(moveDirection.normalized * _runSpeed * Time.deltaTime);
+                _animator.SetFloat("Vertical", 1f, 0.1f, Time.deltaTime);
+            }
+            else
+            {
+                // Joystick suave (entre 0.05 y 0.6) -> ANDA
+                _characterController.Move(moveDirection.normalized * _walkSpeed * Time.deltaTime);
+                _animator.SetFloat("Vertical", 0.5f, 0.1f, Time.deltaTime);
+            }
+        }
+        // 2. SI SOLTAMOS EL JOYSTICK (no hay movimiento)
+        else
+        {
+            // Volvemos a 0 para que el Blend Tree active la animación Idle
+            _animator.SetFloat("Vertical", 0f, 0.1f, Time.deltaTime);
         }
     }
 
